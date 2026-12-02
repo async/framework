@@ -69,6 +69,11 @@ routers, server-result application, and streaming receivers. Integrations that
 need completion semantics must wait for the scheduled commit before reporting
 success, redirecting, or resolving app-level promises.
 
+DOM event dispatch batches the synchronous start of a command chain and awaits
+the chain outside that batch. This lets a command await a frame-timed commit
+before the next command runs. When using an explicit async
+`scheduler.batch(...)`, await scheduled commit completion after the batch ends.
+
 ## Fallbacks
 
 When `requestAnimationFrame` is unavailable, the commit phase falls back to a

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed a deadlock when a DOM event command waits for a server response to
+  update a frame-timed boundary. Subsequent commands run after the update commits.
++- Bundle size from bundled TypeScript source: `browser.ts` raw 281,635 B (281.6 KB / 0.282 MB), gzip 57,607 B (57.6 KB / 0.058 MB), br 47,190 B (47.2 KB / 0.047 MB) -> `browser.min.js` raw 115,271 B (115.3 KB / 0.115 MB), gzip 34,568 B (34.6 KB / 0.035 MB), br 30,405 B (30.4 KB / 0.030 MB); delta raw -166,364 B (-166.4 KB / -0.166 MB), gzip -23,039 B (-23.0 KB / -0.023 MB), br -16,785 B (-16.8 KB / -0.017 MB).
+
 ## 0.19.2 - 2026-07-31
 
 - Reveal commits are retry-safe after DOM or scheduler failures: failed patches
