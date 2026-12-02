@@ -186,9 +186,7 @@ export function Loader({ root, signals, handlers, server, router, cache, compone
 
     async _whenCommitted(result) {
       // Stall watchdog: commit-completion promises settle on flush, and
-      // automatic flushes are suppressed inside scheduler.batch(...) — so
-      // awaiting one from inside a batch (event handlers run in a batch)
-      // deadlocks. That failure mode is silent; give it a name.
+      // an explicit async batch suppresses automatic flushes until it settles.
       if (!commitStallWarningMs) {
         await whenCommitted(result);
         return result;
@@ -196,8 +194,7 @@ export function Loader({ root, signals, handlers, server, router, cache, compone
       const timer = setTimeout(() => {
         console.warn?.(
           `[async/loader] a boundary commit has not settled after ${commitStallWarningMs}ms. ` +
-            "If this await runs inside scheduler.batch(...) or an event handler, it deadlocks — " +
-            "swap fire-and-forget instead, or await outside the batch."
+            "If this await runs inside scheduler.batch(...), move the wait outside that batch."
         );
       }, commitStallWarningMs);
       try {
@@ -642,19 +639,25 @@ export function Loader({ root, signals, handlers, server, router, cache, compone
 
     const listener = async (event) => {
       try {
-        await schedulerInstance.batch(() => handlerRegistry.run(ref, {
-          signals: signalRegistry,
-          handlers: handlerRegistry,
-          loader: api,
-          server: api.server,
-          router: api.router,
-          cache: api.cache,
-          scheduler: schedulerInstance,
-          event,
-          element,
-          el: element,
-          root: rootNode
-        }));
+        let completion;
+        schedulerInstance.batch(() => {
+          // Start the command synchronously and release the batch before its
+          // async work waits on a scheduled commit.
+          completion = handlerRegistry.run(ref, {
+            signals: signalRegistry,
+            handlers: handlerRegistry,
+            loader: api,
+            server: api.server,
+            router: api.router,
+            cache: api.cache,
+            scheduler: schedulerInstance,
+            event,
+            element,
+            el: element,
+            root: rootNode
+          });
+        });
+        await completion;
       } catch (error) {
         reportAsyncError({
           target: element,

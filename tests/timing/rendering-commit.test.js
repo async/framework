@@ -13,6 +13,7 @@ import {
   createHandlerRegistry,
   createRouter,
   createScheduler,
+  createServerProxy,
   createSignalRegistry,
   defineRoute,
   delay,
@@ -114,10 +115,6 @@ test("rapid swaps to the same boundary apply in order and finish on the last", a
 });
 
 test("fire-and-forget swaps inside handlers commit after the handler batch ends", async () => {
-  // Handler dispatch runs inside scheduler.batch(...). The safe composition
-  // is fire-and-forget: swap now, let the commit land when the batch settles.
-  // (Awaiting commit completion inside the handler is the documented
-  // deadlock; the router had exactly that bug.)
   const { document } = makeDom(
     `<section async:boundary="view"><button id="go" on:click="show">go</button></section>`
   );
@@ -142,6 +139,92 @@ test("fire-and-forget swaps inside handlers commit after the handler batch ends"
 
   assert.equal(document.querySelector("#content").textContent, "from handler");
   scheduler.destroy();
+});
+
+test("server commands commit the boundary before the next command under frame timing", async (t) => {
+  const { window, document } = makeDom(`
+    <button id="save" on:click="preventDefault; server.record.save(); readBoundary">Save</button>
+    <section async:boundary="view">before</section>
+  `);
+  const scheduler = frameScheduler();
+  const response = Promise.withResolvers();
+  const readBoundary = Promise.withResolvers();
+  const handlers = createHandlerRegistry({
+    readBoundary() {
+      readBoundary.resolve(document.querySelector("section").textContent);
+    }
+  });
+  const server = createServerProxy({ transport: () => response.promise });
+  const loader = Loader({
+    root: document.body,
+    scheduler,
+    handlers,
+    server,
+    commitStallWarningMs: 0,
+    onError: ({ error }) => readBoundary.reject(error)
+  }).start();
+  t.after(() => {
+    loader.destroy();
+    scheduler.destroy();
+  });
+
+  const click = new window.Event("click", { bubbles: true, cancelable: true });
+  document.querySelector("#save").dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true, "preventDefault must run during dispatch");
+  assert.equal(document.querySelector("section").textContent, "before");
+
+  response.resolve(Response.json(serverEnvelope({
+    boundary: "view",
+    html: "<p>saved</p>"
+  })));
+
+  assert.equal(await withTimeout(readBoundary.promise, "server command and boundary commit"), "saved");
+});
+
+test("a failed server command commit reports an error and stops the command chain", async (t) => {
+  const { document } = makeDom(`
+    <button id="save" on:click="server.record.save(); afterSave">Save</button>
+    <section async:boundary="view">before</section>
+  `);
+  const scheduler = frameScheduler();
+  const error = new Error("could not replace boundary");
+  const report = Promise.withResolvers();
+  let completed = false;
+  const handlers = createHandlerRegistry({
+    afterSave() {
+      completed = true;
+    }
+  });
+  const server = createServerProxy({
+    transport: async () => Response.json(serverEnvelope({
+      boundary: "view",
+      html: "<p>saved</p>"
+    }))
+  });
+  const loader = Loader({
+    root: document.body,
+    scheduler,
+    handlers,
+    server,
+    commitStallWarningMs: 0,
+    onError: report.resolve
+  }).start();
+  t.after(() => {
+    loader.destroy();
+    scheduler.destroy();
+  });
+  const boundary = document.querySelector("section");
+  t.mock.method(boundary, "replaceChildren", () => {
+    throw error;
+  });
+
+  document.querySelector("#save").click();
+
+  const failure = await withTimeout(report.promise, "server command commit failure");
+  assert.equal(failure.error, error);
+  assert.equal(failure.diagnostic.code, "handler-failed");
+  assert.equal(boundary.textContent, "before");
+  assert.equal(completed, false);
 });
 
 test("signal writes and boundary swaps from the same tick both land under frame timing", async () => {

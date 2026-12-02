@@ -38,9 +38,8 @@ modes stay covered by the node suite:
   commit promises resolving without manual flushes.
 - `rendering-commit.test.js` — rendering-level: loader swaps and
   `_whenCommitted` under frame timing and suspended frames, handler rebinding
-  on swapped content, swap ordering, fire-and-forget swaps from handlers
-  (the safe composition — never await commit completion inside a handler,
-  handler dispatch runs in a batch), signal writes coalescing with swaps,
+  on swapped content, swap ordering, swaps from handlers, server commands that
+  await a commit before continuing the chain, signal writes coalescing with swaps,
   and router navigation: local partials, server route partials with
   sub-boundaries, suspended-frame navigation, popstate re-renders.
 
